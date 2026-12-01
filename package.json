@@ -20,7 +20,9 @@
   },
   "scripts": {
     "test": "cross-env NODE_ENV=test nyc --reporter=text --reporter=html mocha --recursive",
-    "build": "rollup -c  --bundleConfigAsCjs"
+    "build": "rollup -c  --bundleConfigAsCjs",
+    "serve": "node serve.js",
+    "demo": "node serve.js"
   },
   "publishConfig": {
     "access": "public",

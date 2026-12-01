@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>守卫视野白盒 · 房间轮廓与可见范围</title>
+<style>
+    :root {
+        --ink: #0f172a;
+        --muted: #64748b;
+        --line: #e2e8f0;
+        --blue: #1d4ed8;
+        --blue-fill: rgba(37, 99, 235, 0.22);
+        --green: #059669;
+        --red: #dc2626;
+        --orange: #ea580c;
+        --card: #ffffff;
+        --bg: #eef2f7;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+            "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+        color: var(--ink);
+        background:
+            radial-gradient(1200px 500px at 80% -10%, #dbeafe 0%, rgba(219,234,254,0) 60%),
+            var(--bg);
+        min-height: 100vh;
+    }
+    header.page-head {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 22px 24px 6px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 16px;
+        flex-wrap: wrap;
+    }
+    header.page-head h1 {
+        font-size: 22px;
+        margin: 0 0 6px;
+        letter-spacing: 0.5px;
+    }
+    header.page-head p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+    .chip {
+        display: inline-block;
+        font-size: 12px;
+        color: #1e40af;
+        background: #dbeafe;
+        border: 1px solid #bfdbfe;
+        border-radius: 999px;
+        padding: 5px 12px;
+        white-space: nowrap;
+    }
+    main.layout {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 16px 24px 28px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 400px;
+        gap: 18px;
+        align-items: start;
+    }
+    .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+    .stage-card { padding: 10px 10px 6px; position: relative; }
+    #scene { width: 100%; height: auto; display: block; border-radius: 10px; }
+    #error-banner {
+        display: none;
+        margin: 8px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #991b1b;
+        font-size: 13.5px;
+        line-height: 1.7;
+        white-space: pre-wrap;
+    }
+    aside.panel { padding: 18px 20px; }
+    .panel h2 {
+        font-size: 15px;
+        margin: 18px 0 10px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--line);
+    }
+    .panel h2:first-child { margin-top: 0; }
+    .verdict {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        border-radius: 12px;
+        padding: 12px 14px;
+        font-size: 15px;
+        font-weight: 700;
+        margin-bottom: 4px;
+    }
+    .verdict.pass { background: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
+    .verdict.fail { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+    .verdict .dot { width: 12px; height: 12px; border-radius: 50%; background: currentColor; flex: none; }
+    .check {
+        display: grid;
+        grid-template-columns: 22px 1fr;
+        gap: 8px;
+        padding: 9px 0;
+        border-bottom: 1px dashed var(--line);
+        font-size: 13px;
+        line-height: 1.55;
+    }
+    .check:last-child { border-bottom: none; }
+    .check .icon {
+        width: 18px; height: 18px; border-radius: 50%;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: 12px; font-weight: 700; margin-top: 1px;
+    }
+    .check.ok .icon { background: #d1fae5; color: #047857; }
+    .check.bad .icon { background: #fee2e2; color: #b91c1c; }
+    .check .label { color: var(--ink); font-weight: 600; }
+    .check .detail { color: var(--muted); font-weight: 400; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    table.qtable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    table.qtable th, table.qtable td {
+        padding: 7px 6px;
+        text-align: center;
+        border-bottom: 1px solid var(--line);
+    }
+    table.qtable th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    table.qtable td.name { text-align: left; font-weight: 600; white-space: nowrap; }
+    .yn { display: inline-block; min-width: 26px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+    .yn.yes { background: #d1fae5; color: #047857; }
+    .yn.no { background: #fee2e2; color: #b91c1c; }
+    .yn.expect { background: #f1f5f9; color: #475569; }
+    .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; font-size: 12.5px; color: #334155; }
+    .legend-item { display: flex; align-items: center; gap: 8px; }
+    .swatch { flex: none; width: 26px; height: 0; border-top: 2.5px solid #111827; }
+    .swatch.fill { height: 14px; border: 1.5px solid var(--blue); background: var(--blue-fill); border-radius: 3px; }
+    .swatch.station { width: 12px; height: 12px; border-radius: 50%; background: var(--green); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--green); }
+    .swatch.xmark { width: 16px; height: 16px; position: relative; }
+    .swatch.xmark::before, .swatch.xmark::after {
+        content: ""; position: absolute; left: 7px; top: -1px; width: 3px; height: 18px;
+        background: var(--red); border-radius: 2px; transform: rotate(45deg);
+    }
+    .swatch.xmark::after { transform: rotate(-45deg); }
+    .swatch.dotmark { width: 12px; height: 12px; border-radius: 50%; background: var(--orange); border: 2px solid #fff; box-shadow: 0 0 0 1px var(--orange); }
+    .swatch.dash { border-top: 2px dashed var(--red); }
+    .run-cmd {
+        background: #0f172a; color: #e2e8f0; border-radius: 10px;
+        padding: 10px 12px; font-size: 12.5px; line-height: 1.8;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        overflow-x: auto;
+    }
+    .run-cmd .c { color: #94a3b8; }
+    .note { font-size: 12px; color: var(--muted); line-height: 1.7; margin: 8px 0 0; }
+    /* SVG text styles */
+    .grid-line { stroke: #e8edf4; stroke-width: 1; }
+    .tick-label { fill: #94a3b8; font-size: 12px; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    .axis-label { fill: #64748b; font-size: 13px; font-weight: 600; }
+    .room-outline { fill: none; stroke: #111827; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+    .visibility-path { fill: var(--blue-fill); stroke: var(--blue); stroke-width: 1.8; stroke-linejoin: round; }
+    .construct-line { stroke: var(--blue); stroke-width: 1.3; stroke-dasharray: 2 5; opacity: 0.55; fill: none; }
+    .sight-line { stroke: var(--red); stroke-width: 1.7; stroke-dasharray: 8 6; opacity: 0.8; fill: none; }
+    .vis-vertex { fill: var(--blue); stroke: #ffffff; stroke-width: 1.6; }
+    .vlabel { font-size: 12.5px; fill: #1e3a8a; font-weight: 600; paint-order: stroke; stroke: #ffffff; stroke-width: 3.5px; stroke-linejoin: round; }
+    .mlabel { font-size: 13.5px; font-weight: 700; paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+    .mlabel.green { fill: #047857; }
+    .mlabel.red { fill: #b91c1c; }
+    .mlabel.orange { fill: #c2410c; }
+    .mlabel.gray { fill: #475569; }
+    .slabel { font-size: 12px; font-weight: 600; fill: #b91c1c; paint-order: stroke; stroke: #ffffff; stroke-width: 3.5px; stroke-linejoin: round; }
+    @media (max-width: 1080px) {
+        main.layout { grid-template-columns: 1fr; }
+    }
+</style>
+</head>
+<body>
+<header class="page-head">
+    <div>
+        <h1>守卫站位可见范围 · 白盒量测叠图</h1>
+        <p>房间多边形（8 顶点，面积 32）与站位 (1,1) 的直接可见区域（7 顶点，面积 24.4）叠加；
+           可见范围由本地构建的平面几何模块 <span class="mono">floor-span-lab / dist/main.umd.js</span> 实时计算，未引入任何外部几何库。</p>
+    </div>
+    <span class="chip">纯本地 · 双击即可打开 · 无 CDN 依赖</span>
+</header>
+
+<main class="layout">
+    <section class="card stage-card">
+        <svg id="scene" viewBox="0 0 960 720" role="img" aria-label="房间轮廓与可见范围叠加图">
+            <title>房间轮廓与守卫可见范围</title>
+            <desc>黑色细线为房间多边形，蓝色半透明填充为站位 (1,1) 的可见范围；红色叉号为 (7,5)，橙色圆点为 (7,1)。</desc>
+            <g id="grid-layer"></g>
+            <g id="fill-layer"></g>
+            <g id="construct-layer"></g>
+            <g id="sight-layer"></g>
+            <g id="room-layer"></g>
+            <g id="vertex-layer"></g>
+            <g id="marker-layer"></g>
+            <g id="label-layer"></g>
+        </svg>
+        <div id="error-banner"></div>
+    </section>
+
+    <aside class="card panel">
+        <h2>验收结论</h2>
+        <div id="verdict" class="verdict"><span class="dot"></span><span id="verdict-text">正在计算…</span></div>
+
+        <h2>模块计算核对</h2>
+        <div id="checks"></div>
+
+        <h2>五个指定点 + (7,3) 问一遍</h2>
+        <table class="qtable" id="query-table">
+            <thead>
+            <tr><th class="name" style="text-align:left">点位</th><th>在房间</th><th>在可见范围</th><th>期望</th></tr>
+            </thead>
+            <tbody></tbody>
+        </table>
+
+        <h2>图例</h2>
+        <div class="legend">
+            <div class="legend-item"><span class="swatch"></span>房间轮廓（细线）</div>
+            <div class="legend-item"><span class="swatch fill"></span>可见范围（半透明填充）</div>
+            <div class="legend-item"><span class="swatch station"></span>站位 (1,1)</div>
+            <div class="legend-item"><span class="swatch xmark"></span>(7,5) 右腿高处</div>
+            <div class="legend-item"><span class="swatch dotmark"></span>(7,1) 右腿贴地</div>
+            <div class="legend-item"><span class="swatch dash"></span>被内墙挡住的视线</div>
+        </div>
+
+        <h2>怎么打开</h2>
+        <div class="run-cmd"><span class="c"># 方式一：直接双击本文件 index.html（使用同目录 dist/main.umd.js）</span><br>
+<span class="c"># 方式二：在 /workspace 下跑一条本地静态命令</span><br>node serve.js　<span class="c"># 然后浏览器打开 http://127.0.0.1:8000/index.html</span><br>
+<span class="c"># 或：python3 -m http.server 8000</span></div>
+        <p class="note">页面加载后会把完整核对结果挂到 <span class="mono">window.__VISIBILITY_REPORT__</span>，
+            并在控制台打印 <span class="mono">[visibility-acceptance] ALL PASS</span>；
+            圆弧边面的面积与点包含结果由仓库既有测试保持不变（<span class="mono">npm test</span>）。</p>
+    </aside>
+</main>
+
+<script src="dist/main.umd.js"></script>
+<script>
+(function () {
+    'use strict';
+
+    var SVG_NS = 'http://www.w3.org/2000/svg';
+
+    /* ---- 验收固定数据（来自任务书；计算全部交给平面几何模块） ---- */
+    var ROOM_PAIRS = [
+        [0, 0], [8, 0], [8, 6], [6, 6],
+        [6, 2], [2, 2], [2, 6], [0, 6]
+    ];
+    var EXPECTED_VIEW_PAIRS = [
+        [0, 0], [8, 0], [8, 2.4], [6, 2],
+        [2, 2], [2, 6], [0, 6]
+    ];
+    var STATION_XY = [1, 1];
+    var MARK_HIGH_XY = [7, 5];   // 叉：在房间里、在可见范围外
+    var MARK_GROUND_XY = [7, 1]; // 圆点：在可见范围里
+    var EXTRA_POINTS = [
+        {xy: [7, 3], cls: 'gray', kind: 'diamond', label: '(7,3) 室内 · 视野外'},
+        {xy: [4, 4], cls: 'gray', kind: 'xsmall', label: '(4,4) 缺口 · 不在房间'}
+    ];
+    var QUERY_SPECS = [
+        {name: '(7,5) 右腿高处', xy: [7, 5], expectRoom: true,  expectView: false},
+        {name: '(7,1) 右腿贴地', xy: [7, 1], expectRoom: true,  expectView: true},
+        {name: '(1,5) 左上',     xy: [1, 5], expectRoom: true,  expectView: true},
+        {name: '(4,1) 走廊中间', xy: [4, 1], expectRoom: true,  expectView: true},
+        {name: '(4,4) 缺口',     xy: [4, 4], expectRoom: false, expectView: false},
+        {name: '(7,3) 右腿中段', xy: [7, 3], expectRoom: true,  expectView: false}
+    ];
+    var COORD_TOL = 0.001;
+
+    function showFatal(err) {
+        var banner = document.getElementById('error-banner');
+        banner.style.display = 'block';
+        banner.textContent = '页面初始化失败：\n' + (err && err.message ? err.message : err) +
+            '\n\n请先在 /workspace 执行 npm run build 生成 dist/main.umd.js，或改用 node serve.js 后通过本地服务器打开。';
+        var verdict = document.getElementById('verdict');
+        verdict.className = 'verdict fail';
+        document.getElementById('verdict-text').textContent = '模块加载失败';
+        document.body.dataset.acceptance = 'fail';
+        console.error('[visibility-acceptance] FATAL', err);
+    }
+
+    function main() {
+        var G = window.floorSpanLab || window.FloorSpanLab;
+        var F = G && G.default && typeof G.default.visibility_polygon === 'function' ? G.default : G;
+        if (!F || typeof F.polygon !== 'function' || typeof F.visibility_polygon !== 'function') {
+            throw new Error('未找到本地平面几何模块 floorSpanLab（dist/main.umd.js）。');
+        }
+
+        /* ---- 用模块计算房间与可见范围 ---- */
+        var room = F.polygon(ROOM_PAIRS);
+        var station = F.point(STATION_XY[0], STATION_XY[1]);
+        var view = F.visibility_polygon(room, station);
+        if (!view || view.isEmpty()) {
+            throw new Error('可见范围计算返回空多边形。');
+        }
+        var viewPairs = view.vertices.map(function (p) { return [p.x, p.y]; });
+
+        var roomArea = room.area();
+        var viewArea = view.area();
+        var roomOrientation = room.orientation();
+        var viewOrientation = view.orientation();
+
+        function cyclicMaxError(computed, expected) {
+            var n = expected.length, best = Infinity;
+            for (var shift = 0; shift < n; shift++) {
+                var maxErr = 0;
+                for (var i = 0; i < n; i++) {
+                    var c = computed[(i + shift) % n], e = expected[i];
+                    maxErr = Math.max(maxErr, Math.abs(c[0] - e[0]), Math.abs(c[1] - e[1]));
+                }
+                if (maxErr < best) best = maxErr;
+            }
+            return best;
+        }
+        var maxVertexError = cyclicMaxError(viewPairs, EXPECTED_VIEW_PAIRS);
+        var closeTo = function (a, b, eps) { return Math.abs(a - b) <= eps; };
+
+        /* ---- 五个指定点 + (7,3) 的双重包含询问（全部走模块） ---- */
+        var queries = QUERY_SPECS.map(function (q) {
+            var p = F.point(q.xy[0], q.xy[1]);
+            var inRoom = room.contains(p);
+            var inView = view.contains(p);
+            return {
+                name: q.name, xy: q.xy,
+                inRoom: inRoom, inView: inView,
+                expectRoom: q.expectRoom, expectView: q.expectView,
+                pass: inRoom === q.expectRoom && inView === q.expectView
+            };
+        });
+
+        var checks = [
+            {
+                label: '房间面积 = 32',
+                detail: '模块计算 room.area() = <span class="mono">' + roomArea.toFixed(6) + '</span>',
+                pass: closeTo(roomArea, 32, 1e-6)
+            },
+            {
+                label: '房间顶点逆时针（单外环）',
+                detail: 'room.orientation() = ' + roomOrientation +
+                    '（Flatten.ORIENTATION.CCW = ' + F.ORIENTATION.CCW + '），faces = ' + room.faces.size,
+                pass: roomOrientation === F.ORIENTATION.CCW && room.faces.size === 1
+            },
+            {
+                label: '可见范围 7 个顶点与任务坐标对上',
+                detail: '实得顺序 <span class="mono">' + viewPairs.map(function (p) {
+                    return '(' + (Math.round(p[0] * 1000) / 1000) + ',' + (Math.round(p[1] * 1000) / 1000) + ')';
+                }).join(' → ') + '</span><br>循环匹配最大坐标误差 <span class="mono">' +
+                    maxVertexError.toExponential(2) + '</span>，要求 ≤ 0.001',
+                pass: viewPairs.length === 7 && maxVertexError <= COORD_TOL &&
+                    viewOrientation === F.ORIENTATION.CCW
+            },
+            {
+                label: '可见范围面积 = 24.4',
+                detail: '模块计算 view.area() = <span class="mono">' + viewArea.toFixed(6) + '</span>',
+                pass: closeTo(viewArea, 24.4, 1e-6)
+            },
+            {
+                label: '指定点位包含关系全部符合',
+                detail: '5 个指定点 + (7,3) 共 6 组询问，房间/可见范围结果与任务书一致',
+                pass: queries.every(function (q) { return q.pass; })
+            }
+        ];
+        var allPass = checks.every(function (c) { return c.pass; }) && queries.every(function (q) { return q.pass; });
+
+        /* ---- 坐标映射：数学坐标(y 向上) -> SVG 坐标(y 向下) ---- */
+        var W = 960, H = 720, M = {left: 76, right: 56, top: 40, bottom: 64};
+        var s = Math.min((W - M.left - M.right) / 8, (H - M.top - M.bottom) / 6);
+        var ox = M.left + ((W - M.left - M.right) - 8 * s) / 2;
+        var oy = M.top;
+        var X = function (x) { return ox + x * s; };
+        var Y = function (y) { return oy + (6 - y) * s; };
+        var f2 = function (v) { return (Math.round(v * 100) / 100).toFixed(2); };
+
+        function svgEl(tag, attrs, parent) {
+            var node = document.createElementNS(SVG_NS, tag);
+            for (var k in attrs) {
+                if (Object.prototype.hasOwnProperty.call(attrs, k)) node.setAttribute(k, attrs[k]);
+            }
+            if (parent) parent.appendChild(node);
+            return node;
+        }
+        function svgText(parent, x, y, content, cls, anchor) {
+            var t = svgEl('text', {x: f2(x), y: f2(y), 'class': cls || '', 'text-anchor': anchor || 'start'}, parent);
+            t.textContent = content;
+            return t;
+        }
+        function ringD(pairs, close) {
+            return pairs.map(function (p, i) {
+                return (i === 0 ? 'M' : 'L') + f2(X(p[0])) + ',' + f2(Y(p[1]));
+            }).join(' ') + (close === false ? '' : ' Z');
+        }
+        function findPair(pairs, x, y) {
+            for (var i = 0; i < pairs.length; i++) {
+                if (Math.abs(pairs[i][0] - x) < COORD_TOL && Math.abs(pairs[i][1] - y) < COORD_TOL) return pairs[i];
+            }
+            return null;
+        }
+
+        var gridLayer = document.getElementById('grid-layer');
+        var fillLayer = document.getElementById('fill-layer');
+        var constructLayer = document.getElementById('construct-layer');
+        var sightLayer = document.getElementById('sight-layer');
+        var roomLayer = document.getElementById('room-layer');
+        var vertexLayer = document.getElementById('vertex-layer');
+        var markerLayer = document.getElementById('marker-layer');
+        var labelLayer = document.getElementById('label-layer');
+
+        /* 网格与刻度 */
+        for (var gx = 0; gx <= 8; gx++) {
+            svgEl('line', {x1: f2(X(gx)), y1: f2(Y(0)), x2: f2(X(gx)), y2: f2(Y(6)), 'class': 'grid-line'}, gridLayer);
+            svgText(gridLayer, X(gx), Y(0) + 22, String(gx), 'tick-label', 'middle');
+        }
+        for (var gy = 0; gy <= 6; gy++) {
+            svgEl('line', {x1: f2(X(0)), y1: f2(Y(gy)), x2: f2(X(8)), y2: f2(Y(gy)), 'class': 'grid-line'}, gridLayer);
+            svgText(gridLayer, X(0) - 12, Y(gy) + 4, String(gy), 'tick-label', 'end');
+        }
+        svgText(gridLayer, X(4), H - 10, 'x（横坐标）', 'axis-label', 'middle');
+        var yTitle = svgEl('text', {
+            x: 20, y: (Y(0) + Y(6)) / 2,
+            'class': 'axis-label', 'text-anchor': 'middle',
+            transform: 'rotate(-90 20 ' + ((Y(0) + Y(6)) / 2) + ')'
+        }, gridLayer);
+        yTitle.textContent = 'y（纵坐标）';
+
+        /* 可见范围半透明填充（模块计算结果） */
+        var visPath = svgEl('path', {
+            d: ringD(viewPairs),
+            'class': 'visibility-path',
+            id: 'visibility-path',
+            'data-vertices': JSON.stringify(viewPairs),
+            'data-area': String(viewArea)
+        }, fillLayer);
+        visPath.appendChild(document.createElementNS(SVG_NS, 'title')).textContent =
+            '可见范围，面积 ' + viewArea.toFixed(4) + '，顶点 ' + viewPairs.length + ' 个';
+
+        /* 构造辅助线：站位 -> 贴墙落点 Q(8,2.4)，经过内墙角 E(6,2) */
+        var qPair = findPair(viewPairs, 8, 2.4) || EXPECTED_VIEW_PAIRS[2];
+        svgEl('line', {
+            x1: f2(X(STATION_XY[0])), y1: f2(Y(STATION_XY[1])),
+            x2: f2(X(qPair[0])), y2: f2(Y(qPair[1])),
+            'class': 'construct-line', id: 'grazing-ray'
+        }, constructLayer);
+
+        /* 被挡住的视线：S -> (7,5)，并标出与房间边界的首个交点 */
+        var sightSegment = F.segment(station, F.point(MARK_HIGH_XY[0], MARK_HIGH_XY[1]));
+        var sightIps = room.intersect(sightSegment) || [];
+        var firstBlock = null;
+        sightIps.forEach(function (p) {
+            var t = Math.hypot(p.x - STATION_XY[0], p.y - STATION_XY[1]);
+            if (!firstBlock || t < firstBlock.t) firstBlock = {p: p, t: t};
+        });
+        svgEl('line', {
+            x1: f2(X(STATION_XY[0])), y1: f2(Y(STATION_XY[1])),
+            x2: f2(X(MARK_HIGH_XY[0])), y2: f2(Y(MARK_HIGH_XY[1])),
+            'class': 'sight-line', id: 'sight-line'
+        }, sightLayer);
+        if (firstBlock) {
+            var bp = firstBlock.p;
+            svgEl('circle', {
+                cx: f2(X(bp.x)), cy: f2(Y(bp.y)), r: 4.5,
+                fill: '#ffffff', stroke: '#dc2626', 'stroke-width': 2.5,
+                id: 'sight-block-point'
+            }, markerLayer);
+            svgText(labelLayer, X(bp.x), Y(bp.y) + 26,
+                '视线首撞内墙 (' + (Math.round(bp.x * 100) / 100) + ',' + (Math.round(bp.y * 100) / 100) + ')',
+                'slabel', 'middle');
+        }
+
+        /* 房间轮廓细线（模块输入多边形原样绘制） */
+        var roomPath = svgEl('path', {
+            d: ringD(ROOM_PAIRS),
+            'class': 'room-outline',
+            id: 'room-outline',
+            'data-vertices': JSON.stringify(ROOM_PAIRS),
+            'data-area': String(roomArea)
+        }, roomLayer);
+        roomPath.appendChild(document.createElementNS(SVG_NS, 'title')).textContent =
+            '房间轮廓，面积 32，逆时针 8 顶点';
+
+        /* 可见范围顶点小圆点 + 坐标标签 */
+        var vertexLabelOffsets = {
+            '0,0': {dx: 8, dy: -10, anchor: 'start'},
+            '8,0': {dx: -8, dy: -10, anchor: 'end'},
+            '8,2.4': {dx: -10, dy: -10, anchor: 'end'},
+            '6,2': {dx: 8, dy: -12, anchor: 'start'},
+            '2,2': {dx: -8, dy: -12, anchor: 'end'},
+            '2,6': {dx: 0, dy: -12, anchor: 'middle'},
+            '0,6': {dx: 0, dy: -12, anchor: 'middle'}
+        };
+        viewPairs.forEach(function (p) {
+            var c = svgEl('circle', {
+                cx: f2(X(p[0])), cy: f2(Y(p[1])), r: 3.4,
+                'class': 'vis-vertex'
+            }, vertexLayer);
+            c.appendChild(document.createElementNS(SVG_NS, 'title')).textContent =
+                '可见顶点 (' + p[0].toFixed(4) + ', ' + p[1].toFixed(4) + ')';
+            var key = (Math.round(p[0] * 10) / 10) + ',' + (Math.round(p[1] * 10) / 10);
+            var off = vertexLabelOffsets[key] || {dx: 6, dy: -8, anchor: 'start'};
+            svgText(labelLayer, X(p[0]) + off.dx, Y(p[1]) + off.dy,
+                '(' + (Math.round(p[0] * 1000) / 1000) + ',' + (Math.round(p[1] * 1000) / 1000) + ')',
+                'vlabel', off.anchor);
+        });
+
+        /* 站位小圆 */
+        var stationG = svgEl('g', {id: 'station-marker'}, markerLayer);
+        svgEl('circle', {
+            cx: f2(X(STATION_XY[0])), cy: f2(Y(STATION_XY[1])), r: 6.5,
+            fill: '#059669', stroke: '#ffffff', 'stroke-width': 2.5
+        }, stationG);
+        stationG.appendChild(document.createElementNS(SVG_NS, 'title')).textContent = '站位 (1,1)';
+        svgText(labelLayer, X(STATION_XY[0]) + 14, Y(STATION_XY[1]) + 22,
+            '站位 (1,1)', 'mlabel green', 'start');
+
+        /* (7,5) 红叉：必须在房间轮廓内、填充外 */
+        var hx = X(MARK_HIGH_XY[0]), hy = Y(MARK_HIGH_XY[1]), R = 9;
+        var xG = svgEl('g', {id: 'marker-blocked-high', 'data-x': MARK_HIGH_XY[0], 'data-y': MARK_HIGH_XY[1]}, markerLayer);
+        svgEl('line', {x1: f2(hx - R), y1: f2(hy - R), x2: f2(hx + R), y2: f2(hy + R),
+            stroke: '#dc2626', 'stroke-width': 3.2, 'stroke-linecap': 'round'}, xG);
+        svgEl('line', {x1: f2(hx - R), y1: f2(hy + R), x2: f2(hx + R), y2: f2(hy - R),
+            stroke: '#dc2626', 'stroke-width': 3.2, 'stroke-linecap': 'round'}, xG);
+        xG.appendChild(document.createElementNS(SVG_NS, 'title')).textContent = '(7,5) 在房间内但不在可见范围';
+        svgText(labelLayer, hx - 14, hy - 14, '右腿高处 (7,5) · 室内 / 视野外', 'mlabel red', 'end');
+
+        /* (7,1) 橙色圆点：必须在填充内 */
+        var dx = X(MARK_GROUND_XY[0]), dy = Y(MARK_GROUND_XY[1]);
+        var dotG = svgEl('g', {id: 'marker-ground-dot', 'data-x': MARK_GROUND_XY[0], 'data-y': MARK_GROUND_XY[1]}, markerLayer);
+        svgEl('circle', {
+            cx: f2(dx), cy: f2(dy), r: 7,
+            fill: '#ea580c', stroke: '#ffffff', 'stroke-width': 2.5
+        }, dotG);
+        dotG.appendChild(document.createElementNS(SVG_NS, 'title')).textContent = '(7,1) 在可见范围内';
+        svgText(labelLayer, dx + 14, dy + 5, '右腿贴地 (7,1) · 可见', 'mlabel orange', 'start');
+
+        /* 辅助点 (7,3) 与缺口 (4,4) */
+        EXTRA_POINTS.forEach(function (ep) {
+            var ex = X(ep.xy[0]), ey = Y(ep.xy[1]);
+            var g = svgEl('g', {id: 'marker-extra-' + ep.xy[0] + '-' + ep.xy[1]}, markerLayer);
+            if (ep.kind === 'diamond') {
+                svgEl('polygon', {
+                    points: f2(ex) + ',' + f2(ey - 7) + ' ' + f2(ex + 7) + ',' + f2(ey) +
+                        ' ' + f2(ex) + ',' + f2(ey + 7) + ' ' + f2(ex - 7) + ',' + f2(ey),
+                    fill: 'rgba(255,255,255,0.85)', stroke: '#64748b', 'stroke-width': 2
+                }, g);
+                svgText(labelLayer, ex - 12, ey - 10, ep.label, 'mlabel gray', 'end');
+            } else {
+                var r2 = 6;
+                svgEl('line', {x1: f2(ex - r2), y1: f2(ey - r2), x2: f2(ex + r2), y2: f2(ey + r2),
+                    stroke: '#94a3b8', 'stroke-width': 2.4, 'stroke-linecap': 'round'}, g);
+                svgEl('line', {x1: f2(ex - r2), y1: f2(ey + r2), x2: f2(ex + r2), y2: f2(ey - r2),
+                    stroke: '#94a3b8', 'stroke-width': 2.4, 'stroke-linecap': 'round'}, g);
+                svgText(labelLayer, ex, ey - 14, ep.label, 'mlabel gray', 'middle');
+            }
+        });
+
+        /* ---- 右侧核对面板 ---- */
+        var verdict = document.getElementById('verdict');
+        verdict.className = 'verdict ' + (allPass ? 'pass' : 'fail');
+        document.getElementById('verdict-text').textContent =
+            allPass ? '全部验收通过：七个顶点、面积 24.4、五个点询问均符合' : '存在未通过项，请看下方核对';
+
+        var checksHost = document.getElementById('checks');
+        checks.forEach(function (c) {
+            var row = document.createElement('div');
+            row.className = 'check ' + (c.pass ? 'ok' : 'bad');
+            row.dataset.check = c.label;
+            var icon = document.createElement('span');
+            icon.className = 'icon';
+            icon.textContent = c.pass ? '✓' : '✕';
+            var body = document.createElement('div');
+            var lab = document.createElement('div');
+            lab.className = 'label';
+            lab.textContent = c.label;
+            var det = document.createElement('div');
+            det.className = 'detail';
+            det.innerHTML = c.detail;
+            body.appendChild(lab);
+            body.appendChild(det);
+            row.appendChild(icon);
+            row.appendChild(body);
+            checksHost.appendChild(row);
+        });
+
+        var tbody = document.querySelector('#query-table tbody');
+        queries.forEach(function (q) {
+            var tr = document.createElement('tr');
+            tr.dataset.point = q.name;
+            function cell(text, cls) {
+                var td = document.createElement('td');
+                var span = document.createElement('span');
+                span.className = 'yn ' + cls;
+                span.textContent = text;
+                td.appendChild(span);
+                return td;
+            }
+            var nameTd = document.createElement('td');
+            nameTd.className = 'name';
+            nameTd.textContent = q.name;
+            tr.appendChild(nameTd);
+            tr.appendChild(cell(q.inRoom ? '在' : '不在', q.inRoom ? 'yes' : 'no'));
+            tr.appendChild(cell(q.inView ? '在' : '不在', q.inView ? 'yes' : 'no'));
+            tr.appendChild(cell((q.expectRoom ? '房间' : '无房间') + ' / ' + (q.expectView ? '可见' : '不可见'), 'expect'));
+            tbody.appendChild(tr);
+        });
+
+        /* ---- 对外暴露机器可读结果（供浏览器内核对/自动化验收） ---- */
+        var report = {
+            allPass: allPass,
+            engine: 'floor-span-lab (local dist/main.umd.js)',
+            room: {vertices: ROOM_PAIRS, area: roomArea, orientation: roomOrientation, expectedArea: 32},
+            station: STATION_XY,
+            visibility: {
+                vertices: viewPairs,
+                expectedVertices: EXPECTED_VIEW_PAIRS,
+                maxCoordinateError: maxVertexError,
+                area: viewArea,
+                expectedArea: 24.4,
+                orientation: viewOrientation
+            },
+            queries: queries,
+            checks: checks.map(function (c) { return {label: c.label, pass: c.pass}; })
+        };
+        window.__VISIBILITY_REPORT__ = report;
+        document.body.dataset.acceptance = allPass ? 'pass' : 'fail';
+        console.log('[visibility-acceptance] ' + (allPass ? 'ALL PASS' : 'FAIL') +
+            ' | roomArea=' + roomArea + ' viewArea=' + viewArea +
+            ' maxVertexError=' + maxVertexError +
+            ' | viewVertices=' + JSON.stringify(viewPairs));
+    }
+
+    function boot() {
+        try {
+            main();
+        } catch (err) {
+            showFatal(err);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+})();
+</script>
+</body>
+</html>

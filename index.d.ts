@@ -562,6 +562,7 @@ declare namespace Flatten {
         isMultiPolygon(): boolean;
         reverse(): Polygon;
         contains(shape: AnyShape): boolean;
+        visibility(station: Point | [number, number]): Polygon;
         distanceTo(shape: AnyShape): [number, Segment];
         intersect(shape: AnyShape): Point[];
         rotate(angle?: number, center?: Point): Polygon;
@@ -648,6 +649,14 @@ declare namespace Flatten {
     function matrix(a: number, b: number, c: number, d: number, tx: number, ty: number) : Matrix;
     function isWktString(wkt: string): boolean;
     function parseWKT(wkt: string): Point | Point[] | Multiline | Multiline[] | Polygon | null ;
+
+    /**
+     * Compute the visibility polygon of a station point inside a polygon:
+     * the region the station can see directly (lines of sight are not
+     * blocked by the polygon boundary). Returns a new CCW Polygon with
+     * the exact corner vertices of the visible region.
+     */
+    function visibility_polygon(polygon: Polygon, station: Point | [number, number]): Polygon;
 }
 
 declare namespace Flatten.ORIENTATION {
